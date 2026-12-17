@@ -1,4 +1,3 @@
-"""Offset clock laptop terhadap NTP."""
 import time
 from dataclasses import dataclass
 

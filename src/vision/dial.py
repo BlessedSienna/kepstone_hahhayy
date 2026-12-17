@@ -1,4 +1,3 @@
-"""Deteksi dial jam dan arah angka 12."""
 from dataclasses import dataclass, replace
 from math import atan2, degrees, hypot
 

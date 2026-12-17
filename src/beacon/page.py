@@ -1,4 +1,3 @@
-"""Halaman kode waktu untuk layar laptop, dengan jam simulasi opsional."""
 import json
 from dataclasses import dataclass
 from pathlib import Path

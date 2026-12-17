@@ -1,4 +1,3 @@
-"""Deteksi kamera atau jam yang bergerak selama rekaman."""
 import cv2
 import numpy as np
 

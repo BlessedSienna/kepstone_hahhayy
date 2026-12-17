@@ -1,4 +1,4 @@
-"""Titik masuk: streamlit run src/app.py"""
+"""Jalankan dengan: streamlit run src/app.py"""
 import streamlit as st
 
 from ui import code_page, measure_page, result_page

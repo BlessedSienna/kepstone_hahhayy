@@ -9,7 +9,6 @@ T = 1_797_500_000_100
 
 
 def photo(code, angle=20.0, blur=3, noise=8.0):
-    """Letakkan kode di foto 1280x720 dengan perspektif, blur, dan noise."""
     h, w = code.shape
     skew = np.sin(np.radians(angle)) * 0.25 * w
     source = np.float32([[0, 0], [w, 0], [w, h], [0, h]])

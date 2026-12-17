@@ -1,4 +1,3 @@
-"""Format angka dan waktu untuk tampilan berbahasa Indonesia."""
 from datetime import datetime
 
 

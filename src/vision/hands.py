@@ -8,7 +8,7 @@ from vision.dial import Dial, polar_unwrap
 
 N_ANGLES = 1440
 BINS_PER_DEG = N_ANGLES / 360
-BAND = (0.5, 0.9)  # pecahan radius; ekor jarum berada di dalam pita ini
+BAND = (0.5, 0.9)  # pecahan radius; mulai 0,5 supaya ekor jarum tidak ikut terbaca
 N_RADII = 80
 HAND_SPEED_DEG_S = 6.0
 BACKGROUND_WINDOW_S = 20.0  # jarum menit bergeser 6 derajat per menit, jadi latar harus lokal
@@ -86,7 +86,7 @@ def _smooth(profiles):
 
 
 def _motion_profiles(polars, t_ref):
-    """Beda tiap frame terhadap latar di sekitarnya, dirata-ratakan sepanjang radius."""
+    """Beda tiap frame terhadap latar di waktu terdekat, dirata-ratakan sepanjang radius."""
     elapsed = t_ref - t_ref[0]
     half = BACKGROUND_WINDOW_S / 2
     centers = np.arange(half, max(elapsed[-1] - half, half) + half, half)

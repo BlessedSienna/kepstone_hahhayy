@@ -1,4 +1,3 @@
-"""Baca video file sebagai deretan frame dengan waktu media."""
 import math
 from dataclasses import dataclass
 from pathlib import Path

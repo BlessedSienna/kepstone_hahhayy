@@ -1,4 +1,3 @@
-"""Halaman Kode Waktu: layar yang direkam bersama jam."""
 import streamlit as st
 
 from beacon.page import SimWatch, build_page

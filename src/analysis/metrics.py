@@ -1,4 +1,3 @@
-"""Laju dari dua sesi, status rentang COSC, dan amplitudo error."""
 from dataclasses import dataclass, field
 
 import numpy as np

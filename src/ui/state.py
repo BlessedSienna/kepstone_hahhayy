@@ -1,4 +1,3 @@
-"""Keadaan yang dipakai bersama oleh beberapa halaman."""
 import os
 import time
 from pathlib import Path
@@ -15,7 +14,6 @@ def sessions_dir() -> Path:
 
 
 def current_sync(refresh=False) -> NtpSync:
-    """Sinkronisasi NTP yang masih berlaku; query ulang jika kedaluwarsa."""
     sync = st.session_state.get("sync")
     if refresh or sync is None or sync.is_stale(time.time()):
         with st.spinner("Menghubungi server NTP"):

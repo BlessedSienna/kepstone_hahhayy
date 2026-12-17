@@ -1,4 +1,3 @@
-"""Halaman Ukur: pilih video, periksa dial, hitung selisih dan laju."""
 import shutil
 import tempfile
 from dataclasses import dataclass

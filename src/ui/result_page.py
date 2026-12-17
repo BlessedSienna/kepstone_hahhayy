@@ -1,4 +1,3 @@
-"""Halaman Hasil: laju dari dua sesi jam yang sama."""
 import streamlit as st
 
 from analysis.metrics import cosc_status, pair_rate
