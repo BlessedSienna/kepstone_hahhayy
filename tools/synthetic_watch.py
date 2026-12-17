@@ -73,8 +73,8 @@ def render_frame(t, p: WatchParams) -> np.ndarray:
     if p.blur_px:
         image = cv2.GaussianBlur(image, (2 * p.blur_px + 1,) * 2, 0)
     if p.noise_sigma:
-        noise = cv2.randn(np.empty(image.shape, np.int16), 0, p.noise_sigma)
-        image = np.clip(image + noise, 0, 255).astype(np.uint8)
+        noise = cv2.randn(np.empty(image.shape[:2], np.int16), 0, p.noise_sigma)
+        image = cv2.add(image, cv2.merge([noise] * 3), dtype=cv2.CV_8U)
     return image
 
 
