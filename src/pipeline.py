@@ -1,21 +1,24 @@
 """Alur pengukuran satu video: waktu acuan -> jarum detik -> selisih dan laju."""
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
 
-from analysis.regression import MIN_HARMONIC_DURATION_S, MIN_POINTS, RateFit, fit_rate
+from analysis.regression import (
+    MIN_HARMONIC_DURATION_S, MIN_POINTS, RateFit, fit_rate, ticks_once_per_second,
+)
 from beacon.image import decode_beacon
 from reference.base import FrameTimes, TimeReference
 from reference.beacon import BeaconNotFound, BeaconReference
 from reference.file_clock import FileClockReference
 from vision.angle import angle_to_seconds, unwrap_seconds, wrap30
-from vision.dial import Dial, detect_dial
+from vision.dial import UNKNOWN_TWELVE_SIGMA_DEG, Dial, detect_dial
 from vision.hands import HandTrack, track_second_hand
+from vision.motion import moved_during_recording
 
 MIN_READ_FRACTION = 0.5
 MAX_PLAUSIBLE_RATE = 300.0
-MAX_DIAL_SHIFT = 0.03  # pecahan radius
+QUARTZ_LAG_S = 0.5  # jarum yang diam satu detik rata-rata tertinggal setengah detik
 
 
 class MeasurementRejected(Exception):
@@ -27,10 +30,11 @@ class Measurement:
     fit: RateFit
     times: FrameTimes
     track: HandTrack
-    errors: np.ndarray  # selisih jam terhadap acuan per frame terbaca, detik
+    errors: np.ndarray  # bacaan mentah per frame terhadap acuan, detik
     offset_s: float | None  # None jika acuannya tidak absolut
     sigma_offset: float
     warnings: list[str]
+    notes: list[str] = field(default_factory=list)
 
 
 def propose_dial(source, samples=9) -> Dial | None:
@@ -67,9 +71,18 @@ def measure(source, reference: TimeReference, dial: Dial, warnings=()) -> Measur
                         "bisa dikoreksi. Rekam 1 menit penuh untuk hasil yang lebih baik.")
     if abs(fit.rate_s_per_day) > MAX_PLAUSIBLE_RATE:
         warnings.append("Laju di luar ±300 s/d, kemungkinan salah deteksi.")
-    if _camera_moved(source):
-        warnings.append("Posisi jam di video bergeser selama rekaman. Pakai penyangga HP "
-                        "lalu rekam ulang.")
+    if moved_during_recording(source, dial):
+        warnings.append("Posisi jam di video bergeser atau berputar selama rekaman, sehingga "
+                        "hasilnya bisa salah. Pakai penyangga HP lalu rekam ulang.")
+    if dial.theta12_sigma_deg >= UNKNOWN_TWELVE_SIGMA_DEG:
+        warnings.append("Arah angka 12 tidak bisa dipastikan dari indeks jam, sehingga "
+                        "ketidakpastian selisih diperbesar.")
+
+    offset, notes = fit.offset_s, []
+    if ticks_once_per_second(track.t_ref, fit.residuals):
+        offset = wrap30(offset + QUARTZ_LAG_S)
+        notes.append("Jarum bergerak sekali per detik (jam quartz). Selisih sudah dikoreksi "
+                     "0,5 detik karena jarum diam di antara dua detak.")
 
     center = fit.offset_s
     raw = seconds - track.t_ref % 60
@@ -78,20 +91,12 @@ def measure(source, reference: TimeReference, dial: Dial, warnings=()) -> Measur
         times=times,
         track=track,
         errors=center + wrap30(raw - center),
-        offset_s=fit.offset_s if times.absolute else None,
-        sigma_offset=float(np.hypot(fit.sigma_offset, times.sigma_s)),
+        offset_s=offset if times.absolute else None,
+        sigma_offset=float(np.sqrt(fit.sigma_offset**2 + times.sigma_s**2
+                                   + (dial.theta12_sigma_deg / 6) ** 2)),
         warnings=warnings,
+        notes=notes if times.absolute else [],
     )
-
-
-def _camera_moved(source) -> bool:
-    last = source.frame_count - 1
-    images = _pick(source, [0, 1, 2, last - 3, last - 2, last - 1])
-    first = _dial_in([image for i, image in images.items() if i <= 2])
-    final = _dial_in([image for i, image in images.items() if i > 2])
-    if first is None or final is None:
-        return False
-    return np.hypot(first.cx - final.cx, first.cy - final.cy) > MAX_DIAL_SHIFT * first.r
 
 
 def _pick(source, positions) -> dict[int, np.ndarray]:

@@ -93,3 +93,31 @@ def test_twelve_click_on_sideways_watch():
 def test_twelve_click_far_from_any_index_is_kept():
     images, p = frames(beacon=False)
     assert snap_twelve(images[0], Dial(*true_dial(p), 14.0)).theta12_deg == 14.0
+
+
+def test_long_minute_hand_does_not_pull_twelve():
+    errors = []
+    for k in range(20):
+        p = WatchParams(start_unix=WatchParams.start_unix + 187 * k, slim_indices=True,
+                        minute_hand=0.88, noise_sigma=6, blur_px=1, tilt_deg=8 * (k % 2))
+        images = [render_frame(p.start_unix + t, p) for t in (0, 13, 27, 41, 55)]
+        errors.append(detect_dial(images).theta12_deg)
+    assert np.sqrt(np.mean(np.square(errors))) < 0.2  # 0,2 derajat = 0,03 detik
+    assert np.abs(errors).max() < 0.5
+
+
+def test_twelve_uncertainty_is_small_when_indices_are_seen():
+    images, _ = frames()
+    assert detect_dial(images).theta12_sigma_deg < 0.3
+
+
+def test_twelve_uncertainty_is_large_without_indices():
+    disc = np.full((720, 1280, 3), 90, np.uint8)
+    cv2.circle(disc, (400, 360), 250, (230, 230, 230), -1, cv2.LINE_AA)
+    assert detect_dial([disc]).theta12_sigma_deg >= 1
+
+
+def test_unsnapped_click_has_large_uncertainty():
+    images, p = frames(beacon=False)
+    assert snap_twelve(images[0], Dial(*true_dial(p), 14.0)).theta12_sigma_deg >= 1
+    assert snap_twelve(images[0], Dial(*true_dial(p), 4.0)).theta12_sigma_deg < 0.3

@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import numpy as np
 import pytest
 
@@ -70,9 +72,34 @@ def test_short_recording_warns(make_clip):
     assert any("55 detik" in w for w in m.warnings)
 
 
-def test_camera_shift_warns(make_clip):
-    m = run(make_clip, shift_px=40)
+@pytest.mark.parametrize("movement", [
+    dict(shift_px=40),
+    dict(shift_px=15, moved_during=(1 / 3, 2 / 3)),
+    dict(turn_deg=3, moved_during=(1 / 3, 2 / 3)),
+    dict(turn_deg=3),
+])
+def test_camera_movement_warns(make_clip, movement):
+    m = run(make_clip, fps=10, **movement)
     assert any("bergeser" in w for w in m.warnings)
+
+
+def test_quartz_tick_is_corrected(make_clip):
+    m = run(make_clip, beats_per_s=1, offset_s=10)
+    assert m.offset_s == pytest.approx(10, abs=0.1)
+    assert any("sekali per detik" in n for n in m.notes)
+
+
+def test_mechanical_watch_has_no_quartz_note(morning):
+    assert morning.notes == []
+
+
+def test_unknown_twelve_widens_offset_and_warns(make_clip):
+    path, _ = make_clip(rate_s_per_day=5, offset_s=10, **REAL)
+    source = VideoFileSource(path)
+    dial = replace(propose_dial(source), theta12_sigma_deg=1.5)
+    m = measure_with_fallback(source, dial)
+    assert m.sigma_offset > 0.25
+    assert any("angka 12" in w for w in m.warnings)
 
 
 def test_errors_are_relative_to_reference(morning):

@@ -12,6 +12,11 @@ def test_session_roundtrip_with_windows_forbidden_name(tmp_path):
     assert load_sessions("Seiko 5/SNK:809", tmp_path) == [saved]
 
 
+def test_warnings_are_stored(tmp_path):
+    save_session(Session("A", 1.0, 2.0, 0.05, "x", ["Posisi jam bergeser"]), tmp_path)
+    assert load_sessions("A", tmp_path)[0].warnings == ["Posisi jam bergeser"]
+
+
 def test_names_that_look_alike_stay_separate(tmp_path):
     save_session(session("A/B", offset=1.0), tmp_path)
     save_session(session("A:B", offset=2.0), tmp_path)

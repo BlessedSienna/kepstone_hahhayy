@@ -47,6 +47,9 @@ def render():
                  "angka, bukan sertifikasi.")
     for warning in result.warnings:
         st.warning(warning)
+    for session in (a, b):
+        for warning in session.warnings:
+            st.warning(f"Sesi {local_time(session.t_mid)}: {warning}")
 
     chart, table = st.columns([3, 2])
     chart.pyplot(offset_chart(sessions))

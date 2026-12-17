@@ -2,7 +2,7 @@
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 
@@ -13,6 +13,7 @@ class Session:
     offset_s: float
     sigma_offset: float
     label: str
+    warnings: list[str] = field(default_factory=list)
 
 
 def save_session(session: Session, root) -> Path:

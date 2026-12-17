@@ -69,6 +69,18 @@ def fit_rate(t_ref, watch_seconds) -> RateFit:
     )
 
 
+def ticks_once_per_second(t_ref, residuals) -> bool:
+    """Jarum quartz diam selama satu detik, sehingga residualnya berbentuk gigi gergaji 1 Hz."""
+    if np.std(residuals) < 0.15:  # gigi gergaji 1 detik punya simpangan 0,29
+        return False
+    phases = np.arange(0, 1, 0.05)
+    teeth = -np.mod(np.asarray(t_ref)[:, None] + phases, 1.0)
+    teeth -= teeth.mean(axis=0)
+    centered = residuals - np.mean(residuals)
+    correlation = centered @ teeth / (np.linalg.norm(teeth, axis=0) * np.linalg.norm(centered))
+    return bool(correlation.max() > 0.8)
+
+
 def _design_matrix(dt, watch):
     columns = [np.ones_like(dt), dt]
     if watch is not None:

@@ -37,7 +37,7 @@ def test_tracks_fast_watch(make_clip):
 
 def test_short_recording(make_clip):
     track, error = run(make_clip, duration_s=20, noise_sigma=6, blur_px=2)
-    assert track.read_fraction > 0.9
+    assert track.read_fraction > 0.8  # zona jarum menit dilewati, porsinya besar di 20 detik
     assert np.median(np.abs(error)) < 0.5
 
 
@@ -52,3 +52,21 @@ def test_static_image_has_low_read_fraction(make_clip):
     t_ref = p.start_unix + np.arange(300) / 15
     track = track_second_hand(frames, t_ref, Dial(*true_dial(p)))
     assert track.read_fraction < 0.5
+
+
+def test_paused_recording_does_not_crash(make_clip):
+    """HP di-pause 45 detik: waktu acuan melompat, waktu video tidak."""
+    path, p = make_clip(duration_s=20, noise_sigma=6, blur_px=2)
+    frames = list(VideoFileSource(path))
+    t_ref = np.array([p.start_unix + f.media_time + (45 if i >= 150 else 0)
+                      for i, f in enumerate(frames)])
+    track = track_second_hand(frames, t_ref, Dial(*true_dial(p)))
+    assert 0 <= track.read_fraction <= 1
+
+
+def test_quartz_hand_resting_on_minute_hand_is_not_misread(make_clip):
+    """Jarum quartz diam sedetik di atas jarum menit; noise di dekatnya tidak boleh dibaca."""
+    track, error = run(make_clip, beats_per_s=1, fps=10, dark_dial=True, minute_hand=0.88,
+                       slim_indices=True, noise_sigma=6, blur_px=2, offset_s=10.6)
+    assert track.read_fraction > 0.85
+    assert np.abs(error).max() < 1.5

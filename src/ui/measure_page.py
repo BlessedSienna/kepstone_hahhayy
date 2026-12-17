@@ -19,7 +19,7 @@ from sessions import Session, save_session
 from ui.charts import error_chart, residual_chart
 from ui.format import number, signed
 from ui.state import current_sync, sessions_dir
-from vision.dial import Dial, dial_from_clicks, snap_twelve
+from vision.dial import UNKNOWN_TWELVE_SIGMA_DEG, Dial, dial_from_clicks, snap_twelve
 
 VIDEO_TYPES = ["mp4", "mov", "m4v", "avi", "mkv", "webm"]
 LIVE_SECONDS = 60
@@ -182,7 +182,10 @@ def _dial_numbers(frame, dial):
             if values[2] < 20:
                 st.error("Radius minimal 20 piksel.")
                 return
-            st.session_state["dial"] = Dial(*values)
+            # Arah 12 yang diketik sendiri dihormati; selain itu dicocokkan ulang ke indeks jam.
+            edited = Dial(*values, UNKNOWN_TWELVE_SIGMA_DEG)
+            typed_angle = values[3] != round(shown.theta12_deg, 1)
+            st.session_state["dial"] = edited if typed_angle else snap_twelve(frame, edited)
             _dial_changed()
             st.rerun()
 
@@ -225,9 +228,12 @@ def _show_result(m):
     st.caption(f"Acuan: {m.times.label}. Jarum terbaca di {m.track.read_fraction:.0%} frame. "
                f"R² {number(m.fit.r2, 6)}, amplitudo error "
                f"{number(error_amplitude(m.errors), 2)} detik. "
-               "Tanda + berarti jam lebih cepat. Rentang ± adalah 2 sigma.")
+               "Tanda + berarti jam lebih cepat. Rentang ± adalah 2 sigma. Selisih jam mekanikal "
+               "terbaca sampai 0,1 detik lebih lambat, karena jarumnya melompat per detak.")
     for warning in m.warnings:
         st.warning(warning)
+    for note in m.notes:
+        st.info(note)
     left, right = st.columns(2)
     left.pyplot(error_chart(m))
     right.pyplot(residual_chart(m))
@@ -239,6 +245,7 @@ def _show_result(m):
              "sama beberapa jam lagi.")
     name = st.text_input("Nama jam", key="watch_name").strip()
     if st.button("Simpan sesi", disabled=not name or m.offset_s is None):
-        save_session(Session(name, m.fit.t_mid, m.offset_s, m.sigma_offset, m.times.label),
+        save_session(Session(name, m.fit.t_mid, m.offset_s, m.sigma_offset, m.times.label,
+                             m.warnings),
                      sessions_dir())
         st.success(f"Sesi {name} tersimpan. Lihat di halaman Hasil.")

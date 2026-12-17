@@ -9,6 +9,10 @@ WORK_SIZE = 640  # sisi panjang citra untuk deteksi
 N_ANGLES = 720
 MIN_TWELVE_STRENGTH = 0.08
 MAX_TWELVE_SNAP_DEG = 8.0
+INDEX_WINDOW_DEG = 4.0
+MIN_INDICES = 8
+MIN_TWELVE_SIGMA_DEG = 0.1
+UNKNOWN_TWELVE_SIGMA_DEG = 1.5  # arah 12 tidak terbaca dari indeks jam
 
 
 @dataclass(frozen=True)
@@ -17,6 +21,7 @@ class Dial:
     cy: float
     r: float
     theta12_deg: float = 0.0
+    theta12_sigma_deg: float = MIN_TWELVE_SIGMA_DEG
 
 
 def detect_dial(images, exclude=None) -> Dial | None:
@@ -34,28 +39,28 @@ def detect_dial(images, exclude=None) -> Dial | None:
 
     still = np.median(np.stack(grays), axis=0).astype(np.uint8)
     cx, cy, r = _refine(still, cx, cy, r)
-    return Dial(cx, cy, r, estimate_twelve(still, cx, cy, r) or 0.0)
+    found = estimate_twelve(still, cx, cy, r)
+    return Dial(cx, cy, r, *(found or (0.0, UNKNOWN_TWELVE_SIGMA_DEG)))
 
 
 def dial_from_clicks(center, edge, twelve) -> Dial:
     (cx, cy), (ex, ey), (tx, ty) = center, edge, twelve
     angle = degrees(atan2(tx - cx, cy - ty))
-    return Dial(cx, cy, hypot(ex - cx, ey - cy), angle)
+    return Dial(cx, cy, hypot(ex - cx, ey - cy), angle, UNKNOWN_TWELVE_SIGMA_DEG)
 
 
 def snap_twelve(image, dial: Dial) -> Dial:
-    """Rapatkan klik angka 12 yang kira-kira ke indeks jam terdekat."""
-    index = estimate_twelve(_gray(image), dial.cx, dial.cy, dial.r)
-    if index is None:
-        return dial
-    shift = (index - dial.theta12_deg + 15) % 30 - 15
-    if abs(shift) > MAX_TWELVE_SNAP_DEG:
-        return dial
-    return replace(dial, theta12_deg=dial.theta12_deg + shift)
+    """Rapatkan arah 12 yang kira-kira ke indeks jam terdekat."""
+    found = estimate_twelve(_gray(image), dial.cx, dial.cy, dial.r)
+    if found:
+        shift = (found[0] - dial.theta12_deg + 15) % 30 - 15
+        if abs(shift) <= MAX_TWELVE_SNAP_DEG:
+            return replace(dial, theta12_deg=dial.theta12_deg + shift, theta12_sigma_deg=found[1])
+    return replace(dial, theta12_sigma_deg=UNKNOWN_TWELVE_SIGMA_DEG)
 
 
-def estimate_twelve(gray, cx, cy, r) -> float | None:
-    """Arah 12 dari pola 12 indeks, dengan anggapan 12 kira-kira di atas (+-15 derajat)."""
+def estimate_twelve(gray, cx, cy, r) -> tuple[float, float] | None:
+    """Arah 12 dan sigmanya (derajat), dengan anggapan 12 kira-kira di atas (+-15 derajat)."""
     polar = polar_unwrap(gray, cx, cy, r, 0.75, 0.98, N_ANGLES, 40).astype(float)
     profile = np.abs(polar - np.median(polar, axis=0)).mean(axis=1)
     if profile.sum() < N_ANGLES:  # praktis polos
@@ -64,7 +69,43 @@ def estimate_twelve(gray, cx, cy, r) -> float | None:
     harmonic = np.sum(profile * np.exp(-12j * theta))
     if abs(harmonic) < MIN_TWELVE_STRENGTH * profile.sum():
         return None
-    return float(np.degrees(-np.angle(harmonic) / 12))
+    return _fit_indices(profile, float(np.degrees(-np.angle(harmonic) / 12)))
+
+
+def _fit_indices(profile, rough):
+    """Ukur tiap indeks sendiri-sendiri, supaya jarum menit hanya merusak satu dari dua belas."""
+    angles = rough + 30.0 * np.arange(12)
+    for _ in range(2):
+        offsets = np.array([_peak_offset(profile, angle) for angle in angles])
+        angles = angles + np.nan_to_num(offsets)
+    deviation = angles - rough - 30.0 * np.arange(12)
+    keep = np.isfinite(offsets)
+    # Pusat dial yang meleset menggeser indeks mengikuti sinus; rata-ratanya tetap nol.
+    phase = np.radians(30.0 * np.arange(12))
+    design = np.column_stack([np.ones(12), np.sin(phase), np.cos(phase)])
+    while keep.sum() >= MIN_INDICES:
+        fit = np.linalg.lstsq(design[keep], deviation[keep], rcond=None)[0]
+        residuals = np.abs(deviation - design @ fit)
+        sigma = np.sqrt(np.sum(residuals[keep] ** 2) / (keep.sum() - 3))
+        worst = int(np.argmax(np.where(keep, residuals, -1)))
+        others = keep.copy()
+        others[worst] = False
+        if residuals[worst] < max(0.3, 2.5 * np.median(residuals[others])):
+            error = max(sigma / np.sqrt(keep.sum()), MIN_TWELVE_SIGMA_DEG)
+            return float(rough + fit[0]), float(error)
+        keep = others
+    return None
+
+
+def _peak_offset(profile, angle):
+    """Jarak titik berat puncak dari sudut dugaan, atau NaN jika tidak ada puncak."""
+    offsets = np.arange(-INDEX_WINDOW_DEG, INDEX_WINDOW_DEG + 0.01, 0.1)
+    bins = (angle + offsets) * N_ANGLES / 360
+    values = np.interp(bins, np.arange(N_ANGLES), profile, period=N_ANGLES)
+    if np.ptp(values) < 0.25 * np.ptp(profile):
+        return np.nan
+    weight = np.clip(values - (values.max() + values.min()) / 2, 0, None)
+    return np.sum(weight * offsets) / weight.sum()
 
 
 def polar_unwrap(gray, cx, cy, r, start, stop, n_angles, n_radii) -> np.ndarray:

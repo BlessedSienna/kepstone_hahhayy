@@ -73,7 +73,8 @@ def test_measure_from_path_shows_result_and_saves(make_clip, isolated):
     path, _ = make_clip(rate_s_per_day=5, offset_s=10, tilt_deg=8, noise_sigma=6, blur_px=2)
     at = button(open_video(path), "Ukur jam ini").click().run()
     assert not at.exception and not at.error
-    assert "+9,94" in texts(at.metric)
+    shown = next(m.value for m in at.metric if m.label == "Selisih terhadap NTP")
+    assert float(shown.split(" ")[0].replace(",", ".")) == pytest.approx(10, abs=0.1)
     assert "NTP (kode waktu)" in texts(at.caption)
 
     name = next(t for t in at.text_input if t.label == "Nama jam")
@@ -104,6 +105,12 @@ def test_result_page_shows_pair_rate(isolated):
     assert not at.exception
     assert "+5,0 ± 0,6 s/d" in texts(at.metric)
     assert "di dalam rentang" in texts(at.metric)
+
+
+def test_result_page_repeats_session_warnings(isolated):
+    save_session(Session("A", START, 10.0, 0.05, "x", ["Posisi jam bergeser"]), isolated)
+    save_session(Session("A", START + 21600, 11.0, 0.05, "x"), isolated)
+    assert "Posisi jam bergeser" in texts(page("result_page").run().warning)
 
 
 def test_result_page_with_one_session_asks_for_second(isolated):
