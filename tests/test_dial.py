@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from tools.synthetic_watch import BEACON_ORIGIN, WatchParams, render_frame, true_dial
-from vision.dial import detect_dial, dial_from_clicks, estimate_twelve
+from vision.dial import Dial, detect_dial, dial_from_clicks, estimate_twelve, snap_twelve
 
 
 def frames(**kwargs):
@@ -74,3 +74,22 @@ def test_plain_disc_has_no_twelve():
 def test_clicks():
     dial = dial_from_clicks((100, 100), (100, 50), (150, 100))
     assert (dial.r, dial.theta12_deg) == (50, 90)
+
+
+def test_rough_twelve_click_snaps_to_index():
+    images, p = frames(beacon=False)
+    cx, cy, r = true_dial(p)
+    clicked = Dial(cx, cy, r, 4.0)
+    assert snap_twelve(images[0], clicked).theta12_deg == pytest.approx(0, abs=0.5)
+
+
+def test_twelve_click_on_sideways_watch():
+    images, p = frames(beacon=False)
+    cx, cy, r = true_dial(p)
+    turned = rotate(images[0], 90, (cx, cy))
+    assert snap_twelve(turned, Dial(cx, cy, r, 87.0)).theta12_deg == pytest.approx(90, abs=0.5)
+
+
+def test_twelve_click_far_from_any_index_is_kept():
+    images, p = frames(beacon=False)
+    assert snap_twelve(images[0], Dial(*true_dial(p), 14.0)).theta12_deg == 14.0

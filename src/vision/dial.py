@@ -1,5 +1,5 @@
 """Deteksi dial jam dan arah angka 12."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import atan2, degrees, hypot
 
 import cv2
@@ -8,6 +8,7 @@ import numpy as np
 WORK_SIZE = 640  # sisi panjang citra untuk deteksi
 N_ANGLES = 720
 MIN_TWELVE_STRENGTH = 0.08
+MAX_TWELVE_SNAP_DEG = 8.0
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,17 @@ def dial_from_clicks(center, edge, twelve) -> Dial:
     (cx, cy), (ex, ey), (tx, ty) = center, edge, twelve
     angle = degrees(atan2(tx - cx, cy - ty))
     return Dial(cx, cy, hypot(ex - cx, ey - cy), angle)
+
+
+def snap_twelve(image, dial: Dial) -> Dial:
+    """Rapatkan klik angka 12 yang kira-kira ke indeks jam terdekat."""
+    index = estimate_twelve(_gray(image), dial.cx, dial.cy, dial.r)
+    if index is None:
+        return dial
+    shift = (index - dial.theta12_deg + 15) % 30 - 15
+    if abs(shift) > MAX_TWELVE_SNAP_DEG:
+        return dial
+    return replace(dial, theta12_deg=dial.theta12_deg + shift)
 
 
 def estimate_twelve(gray, cx, cy, r) -> float | None:

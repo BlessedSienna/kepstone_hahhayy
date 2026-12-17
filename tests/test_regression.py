@@ -31,7 +31,20 @@ def test_short_recording_skips_harmonics():
 
 
 def test_single_recording_sigma_has_floor():
-    assert fit_rate(*line()).sigma_rate >= 5.0
+    assert fit_rate(*line()).sigma_rate >= 15.0
+
+
+@pytest.mark.parametrize("fps", [15, 30, 60])
+@pytest.mark.parametrize("beats", [1, 5, 6, 8, 10])
+def test_stepping_hand_stays_within_reported_uncertainty(fps, beats):
+    """Detak jarum dan frame rate saling beririsan, sehingga laju bias walau bacaan sempurna."""
+    rng = np.random.default_rng(0)
+    inside = []
+    for _ in range(25):
+        t, w = line(rate=8, start=rng.uniform(0, 60), fps=fps)
+        fit = fit_rate(t, np.floor(w * beats) / beats)
+        inside.append(abs(fit.rate_s_per_day - 8) <= 2 * fit.sigma_rate)
+    assert np.mean(inside) >= 0.9
 
 
 def test_offset_is_relative_to_utc_second():
@@ -49,7 +62,7 @@ def test_offset_not_biased_by_harmonics():
 
 def test_correlated_noise_widens_uncertainty():
     t, w = line()
-    noise = np.random.default_rng(2).normal(0, 0.3, len(w))
+    noise = np.random.default_rng(2).normal(0, 3, len(w))
     smooth = np.convolve(noise, np.ones(15) / 15, "same")
     shuffled = np.random.default_rng(3).permutation(smooth)
     assert fit_rate(t, w + smooth).sigma_rate > 1.5 * fit_rate(t, w + shuffled).sigma_rate

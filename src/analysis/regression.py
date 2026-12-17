@@ -9,8 +9,11 @@ from vision.angle import wrap30
 SECONDS_PER_DAY = 86400.0
 MIN_HARMONIC_DURATION_S = 55.0
 SYSTEMATIC_OFFSET_S = 0.05
-# Satu menit rekaman tidak bisa membedakan laju di bawah ini dari distorsi dial.
-MIN_SINGLE_SIGMA_RATE = 5.0
+# Detak jarum beririsan dengan frame rate: walau bacaan sempurna, laju dari satu menit video
+# 30 fps tetap meleset sekitar 14 s/d (rms) dengan sebaran tidak normal, jadi dipakai 20 s/d.
+BEAT_SIGMA_RATE = 20.0
+BEAT_SIGMA_FPS = 30.0
+BEAT_SIGMA_DURATION_S = 60.0
 MIN_POINTS = 20
 
 
@@ -56,7 +59,7 @@ def fit_rate(t_ref, watch_seconds) -> RateFit:
     spread = np.sum((watch[keep] - watch[keep].mean()) ** 2)
     return RateFit(
         rate_s_per_day=float(coef[1] * SECONDS_PER_DAY),
-        sigma_rate=float(max(sigma_rate, MIN_SINGLE_SIGMA_RATE)),
+        sigma_rate=float(np.hypot(sigma_rate, _beat_sigma(t))),
         offset_s=float(wrap30(coef[0] - t_mid % 60)),
         sigma_offset=float(np.hypot(sigma_offset, SYSTEMATIC_OFFSET_S)),
         t_mid=float(t_mid),
@@ -92,6 +95,13 @@ def _robust_solve(design, target):
             break
         keep = updated
     return coef, updated
+
+
+def _beat_sigma(t):
+    duration = np.ptp(t)
+    fps = len(t) / duration
+    return (BEAT_SIGMA_RATE * max(1.0, BEAT_SIGMA_FPS / fps)
+            * max(1.0, BEAT_SIGMA_DURATION_S / duration))
 
 
 def _autocorrelation_inflation(residuals):
