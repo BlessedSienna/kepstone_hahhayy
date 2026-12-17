@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+.pytest_cache/
+data/sessions/
+data/recordings/
+data/samples/*.mp4

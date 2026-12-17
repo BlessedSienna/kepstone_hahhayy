@@ -1,0 +1,8 @@
+opencv-python-headless>=5.1
+numpy>=2.5
+scipy>=1.18
+ntplib>=0.4
+matplotlib>=3.11
+streamlit>=1.68
+streamlit-image-coordinates>=0.4.1
+pytest>=9.2
