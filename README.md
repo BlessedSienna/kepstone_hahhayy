@@ -190,14 +190,14 @@ Perlu Windows, [Git](https://git-scm.com), Python 3.12, dan koneksi internet. Se
 
    Perintah pertama cukup dijalankan sekali. Perintah kedua diulang setelah `git pull` jika `requirements.txt` berubah.
 
-3. Pasang model AI (opsional). File model berukuran 11 MB, jadi tidak disimpan di Git. Unduh `watch_keypoints_watchhands_v1.onnx` hasil training dari Google Drive, lalu salin ke `models\watch_keypoints.onnx`:
+3. Pasang model AI. File model berukuran 11 MB, jadi tidak disimpan di Git, tetapi dilampirkan di [rilis v0.1](https://github.com/rfibyzan/watch-accuracy-cv/releases/tag/v0.1). Unduh ke `models\watch_keypoints.onnx`:
 
    ```powershell
    New-Item -ItemType Directory -Force models
-   Copy-Item "$env:USERPROFILE\Downloads\watch_keypoints_watchhands_v1.onnx" models\watch_keypoints.onnx
+   Invoke-WebRequest https://github.com/rfibyzan/watch-accuracy-cv/releases/download/v0.1/watch_keypoints_watchhands_v1.onnx -OutFile models\watch_keypoints.onnx
    ```
 
-   Sesuaikan lokasi file unduhan jika berbeda. Lokasi model lain bisa diatur lewat variabel lingkungan `WATCH_KEYPOINT_MODEL`.
+   Cukup sekali; `git pull` tidak menghapus file ini. Tanpa model, aplikasi tetap berjalan dengan deteksi klasik. Lokasi model lain bisa diatur lewat variabel lingkungan `WATCH_KEYPOINT_MODEL`.
 
 4. Jalankan aplikasi:
 
