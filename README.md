@@ -11,26 +11,63 @@ Ini prototipe tahap pertama untuk proyek capstone. Pengujian sejauh ini memakai 
 
 ## Instalasi
 
-Perlu Windows, Python 3.12, dan koneksi internet. Jalankan di folder proyek:
+Perlu Windows, [Git](https://git-scm.com), Python 3.12, dan koneksi internet. Semua perintah dijalankan di PowerShell.
 
-```powershell
-py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -r requirements.txt
-.venv\Scripts\python -m streamlit run src/app.py
-```
+1. Ambil kode proyek. Untuk pertama kali:
 
-Browser akan membuka `http://localhost:8501`. Tekan Ctrl+C di terminal untuk menutup aplikasi.
+   ```powershell
+   git clone https://github.com/rfibyzan/watch-accuracy-cv.git
+   cd watch-accuracy-cv
+   ```
+
+   Jika folder proyek sudah ada, masuk ke folder itu dan ambil versi terbaru:
+
+   ```powershell
+   git pull
+   ```
+
+2. Buat virtual environment dan pasang paket:
+
+   ```powershell
+   py -3.12 -m venv .venv
+   .venv\Scripts\python -m pip install -r requirements.txt
+   ```
+
+   Perintah pertama cukup dijalankan sekali. Perintah kedua diulang setelah `git pull` jika `requirements.txt` berubah.
+
+3. Pasang model AI (opsional). File model berukuran 11 MB, jadi tidak disimpan di Git. Unduh `watch_keypoints_watchhands_v1.onnx` hasil training dari Google Drive, lalu salin ke `models\watch_keypoints.onnx`:
+
+   ```powershell
+   New-Item -ItemType Directory -Force models
+   Copy-Item "$env:USERPROFILE\Downloads\watch_keypoints_watchhands_v1.onnx" models\watch_keypoints.onnx
+   ```
+
+   Sesuaikan lokasi file unduhan jika berbeda. Tanpa model, aplikasi tetap berjalan dengan deteksi klasik.
+
+4. Jalankan aplikasi:
+
+   ```powershell
+   .venv\Scripts\python -m streamlit run src/app.py
+   ```
+
+   Browser akan membuka `http://localhost:8501`. Tekan Ctrl+C di terminal untuk menutup aplikasi.
 
 ## Mencoba tanpa jam
 
-Buat dua video jam sintetis. Keduanya menggambarkan jam yang sama, berlaju +8 s/d, dengan jarak 6 jam:
+Dua video jam sintetis cukup untuk mencoba seluruh alur, dari unggah video sampai laju tampil.
 
-```powershell
-.venv\Scripts\python tools/synthetic_watch.py --out data/samples/pagi.mp4 --rate 8
-.venv\Scripts\python tools/synthetic_watch.py --out data/samples/siang.mp4 --rate 8 --after-hours 6
-```
+1. Buka terminal kedua di folder proyek, karena terminal pertama dipakai aplikasi. Buat dua video jam yang sama, berlaju +8 s/d, dengan jarak rekaman 6 jam:
 
-Unggah keduanya satu per satu di halaman Ukur dan simpan dengan nama jam yang sama. Halaman Hasil akan menampilkan laju sekitar +8,0 s/d.
+   ```powershell
+   .venv\Scripts\python tools/synthetic_watch.py --out data/samples/pagi.mp4 --rate 8
+   .venv\Scripts\python tools/synthetic_watch.py --out data/samples/siang.mp4 --rate 8 --after-hours 6
+   ```
+
+2. Di browser, buka halaman Ukur, pilih Upload video, lalu unggah `data/samples/pagi.mp4`.
+3. Periksa pratinjaunya: lingkaran harus mengikuti tepi dial dan garisnya mengarah ke angka 12. Tekan Ukur jam ini.
+4. Selisih yang tampil sekitar +9,9 detik. Isi Nama jam, misalnya `sintetis`, lalu tekan Simpan sesi.
+5. Ulangi langkah 2 sampai 4 untuk `data/samples/siang.mp4` dengan nama jam yang sama. Selisihnya sekitar +11,9 detik.
+6. Buka halaman Hasil dan pilih jam `sintetis`. Laju yang tampil sekitar +8,0 s/d.
 
 ## Mengukur jam asli
 
@@ -102,13 +139,13 @@ Angka untuk dua rekaman mengasumsikan galat selisih 0,05 detik per rekaman. Asum
 .venv\Scripts\python -m pytest -q
 ```
 
-Test membuat video sintetisnya sendiri dan tidak memakai internet. Prosesnya sekitar 8 menit.
+Test membuat video sintetisnya sendiri dan tidak memakai internet. Prosesnya sekitar 10 menit. Jika file model ada di `models/`, satu test tambahan memeriksa model itu pada video sintetis.
 
 ## Model AI keypoint (opsional)
 
 Model YOLO-pose menandai pusat jam, arah angka 12, dan ujung jarum jam, menit, dan detik. Aplikasi memakainya untuk menemukan dial pada posisi dan putaran apa pun, serta membaca jarum jam dan menit sehingga selisih di atas 30 detik ikut terukur. Jarum detik tetap dilacak dengan metode klasik karena lebih teliti.
 
-Letakkan file `watch_keypoints.onnx` di folder `models/`. Tanpa file itu, aplikasi berjalan seperti biasa. Dataset sintetis, konversi dataset publik, training di Colab, dan evaluasi dijelaskan di [docs/ai_keypoints.md](docs/ai_keypoints.md).
+Cara memasangnya ada di langkah 3 bagian Instalasi. Lokasi lain bisa diatur lewat variabel lingkungan `WATCH_KEYPOINT_MODEL`. Dataset sintetis, konversi dataset publik, training di Colab, dan evaluasi dijelaskan di [docs/ai_keypoints.md](docs/ai_keypoints.md).
 
 ## Rencana berikutnya
 
