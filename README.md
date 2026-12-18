@@ -131,15 +131,23 @@ Dengan jarum jam dan menit terbaca, selisih di atas 30 detik ikut terukur, dan d
 | Dataset | Isi | Lisensi | Pemakaian |
 |---|---|---|---|
 | Sintetis (`ai/synth.py`) | citra jam acak: warna dial, bentuk indeks dan jarum, rotasi, kamera miring, pantulan, blur, noise | dibuat sendiri | training dan uji |
-| [WatchHands](https://universe.roboflow.com/crashdebug/watchhands) (Roboflow Universe) | 169 foto jam tangan dengan kotak jarum jam, menit, detik | CC BY 4.0 | training 119 foto, validasi 25, uji 25 |
-| [Analog-Clock-Reader](https://universe.roboflow.com/huy-v4lfd/analog-clock-reader-uv0hp) (Roboflow Universe) | 237 citra jam dengan titik pusat, angka 12, ujung jarum jam dan menit | CC BY 4.0 | bisa dikonversi dengan `ai/convert.py` |
+| [WatchHands](https://universe.roboflow.com/crashdebug/watchhands) versi 5 (Roboflow Universe) | 169 foto jam tangan dengan kotak jarum jam, menit, detik | CC BY 4.0 | training 119 foto, validasi 25, uji 25 |
+| [Analog-Clock-Reader](https://universe.roboflow.com/huy-v4lfd/analog-clock-reader-uv0hp) (Roboflow Universe) | 237 citra jam dengan titik pusat, angka 12, ujung jarum jam dan menit | CC BY 4.0 | belum dipakai; bisa dikonversi dengan `ai/convert.py` |
 | [It's About Time](https://charigyang.github.io/abouttime) (Yang dkk., CVPR 2022) | 4.472 citra jam dengan label jam:menit | repositori tanpa lisensi | hanya pembanding di laporan, tidak disebarkan |
 
 Label citra sintetis dihitung dari geometri gambar, jadi selalu tepat. `ai/convert.py` mengubah kotak jarum dari dataset Roboflow menjadi keypoint poros dan ujung jarum. Keypoint yang tidak ada di sebuah dataset diberi visibilitas 0, sehingga tidak ikut dihitung saat training.
 
 ### Training dan hasil
 
-Model `watchhands_v1` dilatih di Google Colab dengan GPU: citra 640 px, 80 epoch, dari data campuran sintetis dan dataset publik. Ekspor ONNX-nya berukuran 11 MB. Inferensi lewat `cv2.dnn` sekitar 37 ms per frame 1280×720 di CPU laptop.
+Model `watchhands_v1` dilatih di Google Colab dengan GPU T4: citra 640 px, 80 epoch.
+
+| Bagian | Sintetis | WatchHands | Jumlah |
+|---|---|---|---|
+| Training | 5.400 | 119 foto, masing-masing diulang 10 kali | 6.590 |
+| Validasi | 600 | 25 | 625 |
+| Uji | 300 (seed lain) | 25 | 325 |
+
+WatchHands hanya berlabel kotak jarum, tanpa titik angka 12, jadi tidak bisa dipakai sendirian. Data sintetis mengajarkan arah 12 dan bentuk jam, WatchHands mengajarkan tampilan foto jam asli. Foto WatchHands diulang 10 kali supaya tidak tenggelam di antara citra sintetis. Pembagiannya dilakukan per foto asli, jadi salinan augmentasi Roboflow dari foto yang sama tidak muncul di training dan uji sekaligus. Ekspor ONNX-nya berukuran 11 MB. Inferensi lewat `cv2.dnn` sekitar 37 ms per frame 1280×720 di CPU laptop.
 
 Hasil uji pada citra yang tidak dipakai saat training:
 
