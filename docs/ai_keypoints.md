@@ -113,7 +113,7 @@ Karena itu selisih lengkap dari AI hanya dipakai untuk laju bila jarak dua sesi 
 
 ### Hasil training GPU (`watchhands_v1`)
 
-Model `yolo11n-pose`, 640 px, 80 epoch di GPU Colab, data campuran citra sintetis dan WatchHands (119 foto latih, 25 validasi, 25 uji). File ekspornya `watch_keypoints_watchhands_v1.onnx` (11 MB), dipakai dengan nama `models/watch_keypoints.onnx`. mAP50-95 pose pada set validasi naik dari 0,31 (epoch 1) ke 0,976 (epoch 75), lalu mendatar sampai epoch 80. Inferensi lewat `cv2.dnn` sekitar 37 ms per frame 1280×720 di CPU laptop.
+Model `yolo11n-pose`, 640 px, 80 epoch di GPU T4 Colab (notebook `train_watchhands_colab_v2.ipynb` di Drive). Data latih: 5.400 citra sintetis dan 119 foto WatchHands versi 5 yang masing-masing diulang 10 kali (6.590 citra). Validasi: 600 sintetis dan 25 WatchHands. Uji: 300 sintetis dengan seed lain dan 25 WatchHands. WatchHands dibagi 70/15/15 per foto asli, sehingga salinan augmentasi Roboflow dari satu foto tidak terpisah ke training dan uji. Analog-Clock-Reader tidak dipakai. File ekspornya `watch_keypoints_watchhands_v1.onnx` (11 MB), dipakai dengan nama `models/watch_keypoints.onnx`. mAP50-95 pose pada set validasi naik dari 0,31 (epoch 1) ke 0,976 (epoch 75), lalu mendatar sampai epoch 80. Inferensi lewat `cv2.dnn` sekitar 37 ms per frame 1280×720 di CPU laptop.
 
 Uji pada 300 citra sintetis baru dan 25 foto jam asli WatchHands yang tidak dipakai saat training:
 
