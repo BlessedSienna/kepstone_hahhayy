@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+data/sessions/
+data/recordings/
+data/samples/*.mp4
+models/*.onnx
+models/*.pt
+runs/
+data/keypoints/
+data/public/
+data/raw/
+*.pt

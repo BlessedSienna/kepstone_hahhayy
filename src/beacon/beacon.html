@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kode Waktu NTP</title>
+<style>
+  /* Latar abu-abu sedang supaya kamera HP tidak menggelapkan jam di samping layar. */
+  html, body { margin: 0; height: 100%; background: #c9ccce; color: #1b2226;
+               font-family: "Segoe UI", system-ui, sans-serif; }
+  main { min-height: 100%; box-sizing: border-box; padding: 16px;
+         display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; }
+  .stage { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 24px; }
+  canvas { display: block; }
+  #clock { margin: 0; font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  p { margin: 0; font-size: 16px; text-align: center; }
+  button { font: inherit; font-size: 16px; min-height: 44px; padding: 0 16px; cursor: pointer;
+           color: #1b2226; background: #fff; border: 1px solid #1b2226; border-radius: 4px; }
+  button:hover { background: #e4e8ea; }
+  button:active { background: #d0d6d9; }
+  button:focus-visible { outline: 3px solid #0b5c8a; outline-offset: 2px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <button id="full" type="button">Layar penuh</button>
+  <div class="stage" id="stage">
+    <canvas id="watch" role="img" aria-label="Jam simulasi" hidden></canvas>
+    <canvas id="code" role="img" aria-label="Kode waktu NTP"></canvas>
+  </div>
+  <p id="clock"></p>
+  <p id="note"></p>
+</main>
+<script id="config" type="application/json">__CONFIG__</script>
+<script>
+// codec-start
+function crc16(bytes) {
+  let crc = 0xffff;
+  for (const byte of bytes) {
+    crc ^= byte << 8;
+    for (let i = 0; i < 8; i++) crc = (crc & 0x8000 ? (crc << 1) ^ 0x1021 : crc << 1) & 0xffff;
+  }
+  return crc;
+}
+// Pembagian, bukan operator bit, karena waktu ms melebihi 32 bit.
+function encodeTime(ms) {
+  const bytes = [];
+  for (let i = 5; i >= 0; i--) bytes.push(Math.floor(ms / 2 ** (8 * i)) % 256);
+  const crc = crc16(bytes);
+  return [...bytes, crc >> 8, crc & 0xff]
+    .flatMap(byte => [7, 6, 5, 4, 3, 2, 1, 0].map(i => (byte >> i) & 1));
+}
+// codec-end
+
+const config = JSON.parse(document.getElementById("config").textContent);
+const byId = id => document.getElementById(id);
+const code = byId("code"), watch = byId("watch"), clock = byId("clock"), note = byId("note");
+const pad = n => String(n).padStart(2, "0");
+let unit = 0, side = 0, lastCode = -1, lastSecond = -1;
+
+if (config.sim) watch.hidden = false;
+else note.textContent = "Letakkan jam di samping kode ini, lalu rekam keduanya selama 1 menit.";
+
+function resize() {
+  const ratio = window.devicePixelRatio || 1;
+  const share = config.sim && innerWidth > 640 ? 0.44 : 0.9;
+  const wanted = Math.min(innerWidth * share, Math.max(innerHeight - 170, 200), 640) * ratio;
+  unit = Math.max(4, Math.floor(wanted / config.canvasUnits));
+  side = unit * config.canvasUnits;
+  for (const canvas of [code, watch]) {
+    canvas.width = canvas.height = side;
+    canvas.style.width = canvas.style.height = side / ratio + "px";
+  }
+  lastCode = -1;
+}
+
+function drawCode(ms) {
+  const g = code.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, side, side);
+  g.fillStyle = "#000";
+  const module = config.markerUnits * unit / 6;
+  for (const { origin: [x, y], modules } of config.markers)
+    modules.forEach((row, r) => row.forEach((black, c) => {
+      if (!black) return;
+      const left = Math.round(x * unit + c * module), top = Math.round(y * unit + r * module);
+      g.fillRect(left, top, Math.round(x * unit + (c + 1) * module) - left,
+                 Math.round(y * unit + (r + 1) * module) - top);
+    }));
+  encodeTime(ms).forEach((black, i) => {
+    if (black) g.fillRect((config.gridOrigin + i % 8) * unit,
+                          (config.gridOrigin + Math.floor(i / 8)) * unit, unit, unit);
+  });
+}
+
+function hand(g, degrees, from, to, width, color) {
+  const a = degrees * Math.PI / 180, r = side * 0.46;
+  g.strokeStyle = color;
+  g.lineWidth = width * side / 500;
+  g.beginPath();
+  g.moveTo(side / 2 + Math.sin(a) * r * from, side / 2 - Math.cos(a) * r * from);
+  g.lineTo(side / 2 + Math.sin(a) * r * to, side / 2 - Math.cos(a) * r * to);
+  g.stroke();
+}
+
+function drawWatch(seconds) {
+  const g = watch.getContext("2d");
+  g.clearRect(0, 0, side, side);
+  g.beginPath();
+  g.arc(side / 2, side / 2, side * 0.46, 0, 2 * Math.PI);
+  g.fillStyle = "#f4f4f0";
+  g.fill();
+  g.lineWidth = side * 0.025;
+  g.strokeStyle = "#50585c";
+  g.stroke();
+  for (let m = 0; m < 60; m++)
+    hand(g, m * 6, m % 5 ? 0.88 : 0.78, 0.94, m % 5 ? 2 : 8, "#1b2226");
+  hand(g, seconds / 120 % 360, -0.1, 0.5, 13, "#1b2226");
+  hand(g, seconds / 10 % 360, -0.1, 0.76, 8, "#1b2226");
+  hand(g, seconds % 60 * 6, -0.2, 0.87, 3, "#b3261e");
+}
+
+function frame() {
+  if (Date.now() - config.syncedAtMs > config.maxAgeMs) {
+    byId("stage").hidden = true;
+    note.hidden = false;
+    clock.textContent = "Sinkronkan ulang";
+    note.textContent = "Sinkronisasi NTP sudah lebih dari 10 menit. Tekan tombol sinkron di aplikasi.";
+    return;
+  }
+  const now = Date.now() + config.offsetMs;
+  const shown = Math.floor(now / config.codePeriodMs) * config.codePeriodMs;
+  if (shown !== lastCode) {
+    drawCode(shown);
+    lastCode = shown;
+  }
+  const second = Math.floor(now / 1000);
+  const local = now / 1000 - new Date(now).getTimezoneOffset() * 60;
+  const offset = config.sim ? config.sim.rate * (now - config.sim.anchorMs) / 86400000 : 0;
+  if (config.sim) drawWatch(local + offset);
+  if (second !== lastSecond) {
+    const d = new Date(now);
+    clock.textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} NTP`;
+    if (config.sim) {
+      const wrapped = ((offset + 30) % 60 + 60) % 60 - 30;
+      const text = (wrapped < 0 ? "-" : "+") + Math.abs(wrapped).toFixed(2).replace(".", ",");
+      note.textContent = `Jam simulasi: selisih sebenarnya ${text} detik, ` +
+                         `laju ${String(config.sim.rate).replace(".", ",")} s/d`;
+    }
+    lastSecond = second;
+  }
+  requestAnimationFrame(frame);
+}
+
+if (document.fullscreenEnabled)
+  byId("full").addEventListener("click", () =>
+    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen());
+else byId("full").hidden = true;
+
+addEventListener("resize", resize);
+resize();
+frame();
+</script>
+</body>
+</html>
