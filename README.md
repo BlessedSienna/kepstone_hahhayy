@@ -57,7 +57,7 @@ Label pilot Casio memuat kotak casing tanpa crown dan titik pusat yang terlihat.
 Untuk melatih model Casio di Google Colab:
 
 1. Buka notebook training.
-2. Upload `data/keypoints/casio-training.zip` dari komputer.
+2. Siapkan ZIP dataset Casio berlabel secara lokal, lalu upload lewat Colab. Dataset dan arsip training tidak ikut disertakan di Git.
 3. Jalankan sel-sel notebook untuk training dan ekspor ke ONNX.
 4. Unduh `watch_keypoints.onnx` dan letakkan di `models/watch_keypoints.onnx`.
 
