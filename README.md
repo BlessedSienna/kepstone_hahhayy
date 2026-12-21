@@ -2,6 +2,8 @@
 
 Proyek ini adalah prototipe sistem untuk menganalisis gerakan jarum jam tangan analog dari video. Computer vision mencari dial dan melacak jarum detik; regresi membandingkan gerak jarum dengan waktu pada tiap frame untuk memperkirakan **rate** dalam detik per hari (`s/day`). Model AI membantu menemukan posisi jam dan titik pusat dial.
 
+Pada tahap ini, prototipe dikhususkan untuk mengukur rate **Casio MTP-1381D**. Dataset pilot dan konfigurasi model Casio dibuat untuk watch tersebut; performa pada model watch lain belum menjadi sasaran dan belum divalidasi.
+
 Fokus implementasi saat ini adalah estimasi rate dari jarum detik. Aplikasi belum mengukur seluruh parameter timegrapher, seperti amplitude dan beat error, dan akurasi pada watch nyata belum divalidasi secara formal terhadap timegrapher.
 
 ## Cara kerja
