@@ -1,4 +1,5 @@
-"""Rekam kamera live ke file sambil mencatat clock laptop tiap frame."""
+"""Rekam frame WebRTC sambil mencatat clock monotonic server tiap frame."""
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,81 @@ NOMINAL_FPS = 30  # hanya untuk header file; waktu sebenarnya ada di wall_times
 class CameraClip:
     path: Path
     wall_times: np.ndarray
+    timestamp_label: str = "timestamp frame WebRTC"
+
+
+class LiveRecorder:
+    """Thread-safe recorder called by streamlit-webrtc's video callback."""
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._writer = None
+        self._path = None
+        self._times = []
+        self._arrivals = []
+        self.active = False
+        self.clip = None
+        self._duration_s = None
+        self._started_at = None
+
+    def start(self, path, duration_s=70):
+        with self._lock:
+            if self._writer is not None:
+                self._writer.release()
+            self._path = Path(path)
+            self._times = []
+            self._arrivals = []
+            self.clip = None
+            self._duration_s = float(duration_s)
+            self._started_at = None
+            self.active = True
+
+    def push(self, image, frame_time=None):
+        with self._lock:
+            if not self.active:
+                return
+            if self._writer is None:
+                self._path.parent.mkdir(parents=True, exist_ok=True)
+                height, width = image.shape[:2]
+                self._writer = cv2.VideoWriter(
+                    str(self._path), cv2.VideoWriter_fourcc(*"mp4v"), NOMINAL_FPS,
+                    (width, height),
+                )
+                if not self._writer.isOpened():
+                    self.active = False
+                    raise VideoError("Tidak bisa menyimpan rekaman kamera.")
+            self._writer.write(image)
+            self._times.append(frame_time)
+            now = time.monotonic()
+            self._arrivals.append(now)
+            if self._started_at is None:
+                self._started_at = now
+            if self._duration_s is not None and now - self._started_at >= self._duration_s:
+                self._finish_locked()
+
+    def stop(self):
+        with self._lock:
+            self._finish_locked()
+            return self.clip
+
+    def _finish_locked(self):
+        self.active = False
+        if self._writer is not None:
+            self._writer.release()
+            self._writer = None
+        if len(self._times) >= 2:
+            timestamps = np.asarray(self._times, dtype=object)
+            use_frame_clock = all(value is not None for value in timestamps)
+            if use_frame_clock:
+                timestamps = timestamps.astype(float)
+                use_frame_clock = bool(np.all(np.diff(timestamps) > 0))
+            if use_frame_clock:
+                self.clip = CameraClip(self._path, timestamps)
+            else:
+                self.clip = CameraClip(
+                    self._path, np.asarray(self._arrivals, dtype=float),
+                    "clock monotonic server saat frame diterima (fallback)",
+                )
 
 
 def record_camera(index, duration_s, out_path, open_camera=cv2.VideoCapture, clock=time.time,

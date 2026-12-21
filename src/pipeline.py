@@ -1,18 +1,16 @@
-"""Alur pengukuran satu video: waktu acuan -> jarum detik -> selisih dan laju."""
+"""Alur analisis video: timestamp media -> putaran jarum detik -> rate."""
 from dataclasses import dataclass, field
 
 import cv2
 import numpy as np
 
-from analysis.regression import (
-    MIN_HARMONIC_DURATION_S, MIN_POINTS, RateFit, fit_rate, ticks_once_per_second,
-)
+from analysis.regression import MIN_HARMONIC_DURATION_S, MIN_POINTS, RateFit, fit_rate
 from beacon.image import decode_beacon
 from reference.base import FrameTimes, TimeReference
 from reference.beacon import BeaconNotFound, BeaconReference
 from reference.file_clock import FileClockReference
 from vision.angle import angle_to_seconds, unwrap_seconds, wrap30
-from vision.dial import UNKNOWN_TWELVE_SIGMA_DEG, Dial, detect_dial
+from vision.dial import Dial, detect_dial
 from vision.hands import HandTrack, track_second_hand
 from vision.keypoints import (
     coarse_offset, dial_from_keypoints, full_offset, hand_angle, load_model, refine_hand,
@@ -23,7 +21,7 @@ from vision.motion import moved_during_recording
 MIN_READ_FRACTION = 0.5
 MAX_PLAUSIBLE_RATE = 300.0
 COARSE_SAMPLES = 9  # frame yang dibaca model untuk jarum jam dan menit
-QUARTZ_LAG_S = 0.5  # jarum yang diam satu detik rata-rata tertinggal setengah detik
+SECONDS_PER_REVOLUTION = 60.0
 
 
 class MeasurementRejected(Exception):
@@ -43,6 +41,12 @@ class Measurement:
     # Selisih penuh (lebih dari +-30 detik) dari jarum jam dan menit; None tanpa model AI.
     full_offset_s: float | None = None
 
+    @property
+    def revolution_time_s(self) -> float:
+        """Lama satu putaran hasil fit; tidak memerlukan posisi angka 12."""
+        speed_ratio = 1.0 + self.fit.rate_s_per_day / 86400.0
+        return SECONDS_PER_REVOLUTION / speed_ratio
+
 
 def propose_dial(source, samples=9, model=None) -> Dial | None:
     """Model keypoint lebih dulu jika tersedia, lalu deteksi lingkaran klasik."""
@@ -61,7 +65,8 @@ def measure_with_fallback(source, dial: Dial) -> Measurement:
         return measure(source, FileClockReference(), dial, [warning])
 
 
-def measure(source, reference: TimeReference, dial: Dial, warnings=(), model=None) -> Measurement:
+def measure(source, reference: TimeReference, dial: Dial, warnings=(), model=None,
+            require_full_revolution=False) -> Measurement:
     times = reference.resolve(source)
     warnings = [*warnings, *times.warnings]
     track = track_second_hand(source, times.t_ref, dial)
@@ -71,27 +76,27 @@ def measure(source, reference: TimeReference, dial: Dial, warnings=(), model=Non
             "dial tepat, jam terlihat tajam tanpa pantulan, dan rekaman cukup panjang."
         )
 
-    seconds = angle_to_seconds(track.angle_deg, dial.theta12_deg)
+    # Arah 12 hanya dibutuhkan untuk offset waktu kalender. Rate berasal dari kemiringan
+    # posisi jarum yang telah di-unwarp, sehingga titik nol sudut bisa di mana saja.
+    seconds = angle_to_seconds(track.angle_deg, 0.0)
     watch = unwrap_seconds(seconds, track.t_ref)
+    if require_full_revolution and np.ptp(watch) < SECONDS_PER_REVOLUTION:
+        raise MeasurementRejected(
+            f"Video belum mencakup satu putaran penuh jarum detik "
+            f"({np.ptp(watch):.1f} dari 60 detik terukur). Rekam sedikit lebih lama, "
+            "sekitar 65 detik, lalu coba lagi."
+        )
     fit = fit_rate(track.t_ref, watch)
 
     if np.ptp(track.t_ref) < MIN_HARMONIC_DURATION_S:
         warnings.append("Rekaman kurang dari 55 detik, sehingga efek kamera miring tidak "
-                        "bisa dikoreksi. Rekam 1 menit penuh untuk hasil yang lebih baik.")
+                        "bisa dikoreksi. Rekam setidaknya satu putaran penuh.")
     if abs(fit.rate_s_per_day) > MAX_PLAUSIBLE_RATE:
         warnings.append("Laju di luar ±300 s/d, kemungkinan salah deteksi.")
     if moved_during_recording(source, dial):
         warnings.append("Posisi jam di video bergeser atau berputar selama rekaman, sehingga "
                         "hasilnya bisa salah. Pakai penyangga HP lalu rekam ulang.")
-    if dial.theta12_sigma_deg >= UNKNOWN_TWELVE_SIGMA_DEG:
-        warnings.append("Arah angka 12 tidak bisa dipastikan dari indeks jam, sehingga "
-                        "ketidakpastian selisih diperbesar.")
-
     offset, notes = fit.offset_s, []
-    if ticks_once_per_second(track.t_ref, fit.residuals):
-        offset = wrap30(offset + QUARTZ_LAG_S)
-        notes.append("Jarum bergerak sekali per detik (jam quartz). Selisih sudah dikoreksi "
-                     "0,5 detik karena jarum diam di antara dua detak.")
 
     full = None
     if times.absolute:

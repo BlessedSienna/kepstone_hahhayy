@@ -20,7 +20,7 @@ class Frame:
 class VideoFileSource:
     """Bisa diiterasi berulang. Video panjang diambil tiap frame ke-n."""
 
-    def __init__(self, path, max_frames=1800):
+    def __init__(self, path, max_frames=2100):
         self.path = Path(path)
         if not self.path.is_file():
             raise VideoError(f"File tidak ditemukan: {self.path}")

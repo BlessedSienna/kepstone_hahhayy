@@ -1,66 +1,21 @@
-# Pengukuran Akurasi Jam Tangan Analog
+# Pengukuran Rate Watch Mekanikal dari Video
 
-Aplikasi ini mengukur seberapa tepat jam tangan analog dibandingkan dengan waktu NTP, yaitu waktu internet yang bersumber dari jam atomik. Anda merekam jam dengan HP di samping layar laptop, lalu mengunggah videonya.
+Prototipe desktop berbasis web ini menerima video watch dari kamera langsung atau file upload, mendeteksi dial dan jarum detik secara otomatis, lalu memperkirakan rate dalam satuan detik per hari (s/day). Alur ukur tidak memerlukan QR maupun pemetaan titik dial manual. Jika deteksi gagal, aplikasi menampilkan alasan dan saran perekaman.
 
-Hasilnya dua angka:
+Untuk mengukur rate, aplikasi memakai timestamp per frame sebagai durasi relatif, lalu melakukan regresi robust atas posisi jarum detik. Aplikasi memastikan gerak yang terbaca mencakup minimal satu putaran penuh, tanpa membutuhkan arah angka 12. Mode kamera langsung memakai timestamp PTS yang melekat pada frame WebRTC; bila PTS tidak tersedia atau tidak konsisten, aplikasi fallback ke clock monotonic server saat frame diterima. Mode upload memakai timestamp media video. Timestamp relatif ini bukan jam absolut NTP.
 
-- Selisih, misalnya +12,4 detik: jam lebih cepat 12,4 detik dari NTP saat direkam. Cukup satu rekaman 1 menit.
-- Laju, misalnya +6,2 s/d: jam bertambah cepat 6,2 detik per hari. Perlu dua rekaman berjarak beberapa jam.
+Satu rekaman sekitar satu menit dapat menghasilkan estimasi rate, tetapi ketidakpastiannya besar untuk penyimpangan kecil. Pada prototipe, ketidakpastian statistik untuk video satu menit diperkirakan sekitar ±40 sampai ±50 s/day dan perlu divalidasi dengan rekaman kamera nyata serta timegrapher pembanding.
 
-Ini prototipe tahap pertama untuk proyek capstone. Pengujian sejauh ini memakai video sintetis, rekaman layar, dan 25 foto jam asli untuk model AI. Pengukuran jam asli dengan kamera HP belum dilakukan.
+## Alur aplikasi
 
-## Cara kerja
+1. Pengguna memilih kamera langsung untuk melihat preview, lalu merekam otomatis selama 70 detik, atau mengunggah video.
+2. Aplikasi mencari watch/dial dan memperkirakan pusat serta radius secara otomatis.
+3. Pelacak membaca posisi jarum detik di setiap frame yang dapat digunakan.
+4. Regresi menghitung periode satu revolusi dari gerak jarum dan timestamp media, lalu menampilkan periode, rate, ketidakpastian, serta grafik diagnostik.
 
-```mermaid
-flowchart LR
-    NTP[Server NTP] --> Layar[Kode waktu di layar laptop]
-    Layar --> Video[Video HP]
-    Jam[Jam analog] --> Video
-    Video --> Waktu[Waktu NTP tiap frame]
-    Video --> Dial[Dial dan arah 12]
-    Dial --> Jarum[Sudut jarum detik]
-    Waktu --> Regresi[Regresi linear]
-    Jarum --> Regresi
-    Regresi --> Selisih[Selisih per sesi]
-    Selisih -->|dua sesi| Laju[Laju s/d]
-```
+Rumus yang dipakai: `rate (s/day) = (60 / T_putaran - 1) × 86.400`, dengan `T_putaran` sebagai durasi terukur untuk satu putaran jarum detik.
 
-### 1. Waktu acuan
-
-Laptop menanyakan waktu ke server NTP `id.pool.ntp.org` dan `time.google.com`, lalu menghitung selisih jam laptop terhadap NTP. Halaman Kode Waktu memakai selisih itu untuk menampilkan kode waktu di layar: 48 bit waktu Unix dalam milidetik dan CRC-16, disusun dalam grid 8×8 dan diapit empat penanda ArUco. Kode berganti setiap 100 ms.
-
-Kode itu ikut terekam di video bersama jam. Saat video diproses, OpenCV menemukan penanda ArUco, membaca kodenya, dan memberi setiap frame waktu NTP. Karena waktu acuan ada di dalam video, hasilnya tidak bergantung pada jam HP, dan video slow-mo juga bisa dipakai.
-
-Ada dua sumber waktu cadangan:
-
-- Kamera live di laptop: waktu tiap frame diambil dari clock laptop yang sudah dikoreksi NTP.
-- Video tanpa kode waktu: aplikasi memakai timestamp video (clock kamera). Hasilnya hanya perkiraan laju, tanpa selisih terhadap NTP.
-
-### 2. Dial dan arah 12
-
-Aplikasi mencari lingkaran dial dengan HoughCircles pada 9 frame, lalu merapatkan tepinya pada citra polar. Arah angka 12 diambil dari 12 indeks jam, dengan anggapan angka 12 kira-kira di atas. Jika model AI terpasang, model yang menemukan dial lebih dulu, termasuk pada putaran berapa pun (lihat [Model AI dan dataset](#model-ai-dan-dataset)). Jika keduanya gagal, posisi dial bisa ditentukan dengan tiga klik di gambar (pusat, tepi, angka 12) atau dengan mengetik angkanya.
-
-### 3. Jarum detik
-
-Setiap frame diubah ke koordinat polar pada pita 0,5 sampai 0,9 radius dial. Jarum detik adalah satu-satunya benda di dial yang bergerak 6 derajat per detik. Aplikasi mengurangi latar yang diam, meluruskan frame mengikuti gerak 6 derajat per detik, lalu membaca sudut jarum dari pusat berat puncaknya. Frame saat jarum detik tertutup jarum lain dibuang.
-
-Sudut diubah menjadi detik yang ditunjukkan jam (`detik_jam = sudut / 6`), lalu dibuat kontinu saat melewati 60 ke 0.
-
-### 4. Regresi satu rekaman
-
-Untuk tiap rekaman, aplikasi mencocokkan `detik_jam = a × t_ref + b` dengan regresi robust (SciPy `least_squares` dengan loss soft L1, lalu titik yang menyimpang lebih dari 5 kali simpangan robust dibuang). Pada rekaman 55 detik atau lebih, regresi juga memuat suku sinus sekali dan dua kali per putaran jarum. Suku itu menyerap galat dari pusat dial yang sedikit meleset dan dari kamera yang miring.
-
-Hasilnya selisih jam terhadap NTP, beserta ketidakpastian, R², amplitudo error, dan grafik residual. Aplikasi juga mengenali jam quartz, yang jarumnya melompat sekali per detik, lalu mengoreksi selisihnya 0,5 detik. Jika posisi jam di video bergeser selama rekaman, aplikasi menampilkan peringatan.
-
-### 5. Laju dari dua sesi
-
-Satu rekaman pendek tidak cukup untuk menghitung laju. Dalam satu menit, jam berlaju +5 s/d hanya bergeser 0,0035 detik. Dalam 6 jam pergeserannya 1,25 detik, dan itu mudah diukur. Karena itu laju dihitung dari dua sesi yang disimpan:
-
-```
-laju (s/d) = (selisih sesi 2 - selisih sesi 1) / jarak kedua sesi (hari)
-```
-
-Halaman Hasil membandingkan laju beserta ketidakpastian 95% dengan rentang COSC, -4 sampai +6 s/d. Statusnya di dalam rentang, di luar rentang, atau belum dapat dipastikan jika ketidakpastiannya melewati batas rentang.
+Deteksi otomatis memakai model keypoint ONNX jika model tersedia, lalu mencoba deteksi lingkaran klasik. Jika keduanya gagal atau jarum tidak cukup terbaca, pengukuran ditolak dengan pesan untuk memperbaiki video.
 
 ## Tech stack
 
@@ -69,11 +24,9 @@ Halaman Hasil membandingkan laju beserta ketidakpastian 95% dengan rentang COSC,
 | Bahasa | Python 3.12 | seluruh aplikasi dan training |
 | Computer vision | OpenCV (`opencv-python-headless`) | membaca video, HoughCircles, citra polar, penanda ArUco, menjalankan model ONNX lewat `cv2.dnn` |
 | Numerik | NumPy, SciPy | operasi array dan regresi robust |
-| Waktu acuan | ntplib | query server NTP |
-| Antarmuka | Streamlit, `streamlit-image-coordinates` | halaman web aplikasi dan klik manual posisi dial |
-| Kode waktu di layar | HTML dan JavaScript | menggambar kode waktu 10 kali per detik di browser |
-| Grafik | Matplotlib | grafik selisih per frame dan residual |
-| Penyimpanan | file JSON | satu file per sesi di `data/sessions/` |
+| Waktu pengukuran | timestamp media video / PTS frame WebRTC | durasi relatif per frame untuk estimasi rate |
+| Antarmuka | Streamlit, streamlit-webrtc | kamera live, unggah video, dan grafik hasil |
+| Grafik | Matplotlib | grafik error dan residual per frame |
 | Test | pytest | test dengan video sintetis, tanpa internet |
 | Training AI | Ultralytics YOLO11n-pose, Google Colab (GPU), Roboflow | melatih model keypoint dan mengekspornya ke ONNX |
 
@@ -83,15 +36,13 @@ Paket training (Ultralytics, Roboflow, onnx) tidak ada di `requirements.txt`. Ap
 
 ```
 src/
-├── app.py              # aplikasi Streamlit (halaman Kode Waktu, Ukur, Hasil)
-├── pipeline.py         # alur satu video: waktu acuan, dial, jarum detik, regresi
-├── sessions.py         # simpan dan baca sesi (JSON)
-├── beacon/             # kode waktu: encode, gambar, baca, halaman HTML
-├── capture/            # baca file video dan rekam kamera live
-├── reference/          # sumber waktu acuan: NTP, kode waktu, clock kamera, kamera live
+├── app.py              # aplikasi Streamlit untuk analisis video otomatis
+├── pipeline.py         # alur satu video: timestamp media, dial, jarum detik, regresi
+├── capture/            # baca file video
+├── reference/          # timestamp media sebagai durasi relatif
 ├── vision/             # dial, jarum detik, sudut, gerakan kamera, model keypoint
 ├── analysis/           # regresi, laju dua sesi, status COSC
-└── ui/                 # isi tiap halaman dan grafik
+└── ui/                 # unggah video dan tampilkan hasil analisis
 ai/                     # dataset sintetis, konversi dataset publik, training, evaluasi, notebook Colab
 tools/synthetic_watch.py  # generator video jam sintetis dengan laju yang diatur
 tests/                  # test pytest
@@ -104,6 +55,8 @@ data/                   # video contoh, sesi tersimpan, dataset (tidak disimpan 
 ## Model AI dan dataset
 
 Model AI bersifat opsional. Tanpa file model, aplikasi memakai metode klasik di atas.
+
+Untuk pilot model khusus Casio, dataset berlabel dan split sementara tersedia di `data/keypoints/casio/`; arsip upload Colab tersedia sebagai `data/keypoints/casio-training.zip`. Notebook langkah demi langkah ada di [ai/train_casio_colab.ipynb](ai/train_casio_colab.ipynb). Seluruh frame pilot berasal dari satu video, jadi hasil split belum mewakili rekaman baru.
 
 Model `yolo11n-pose` mendeteksi satu kelas objek, yaitu jam (kotak casing), dan menandai lima keypoint:
 
@@ -207,68 +160,38 @@ Perlu Windows, [Git](https://git-scm.com), Python 3.12, dan koneksi internet. Se
 
    Browser akan membuka `http://localhost:8501`. Tekan Ctrl+C di terminal untuk menutup aplikasi.
 
-## Mencoba tanpa jam
+## Mencoba tanpa watch fisik
 
-Dua video jam sintetis cukup untuk mencoba seluruh alur, dari unggah video sampai laju tampil.
+Video sintetis cukup untuk mencoba alur unggah video sampai rate tampil.
 
-1. Buka terminal kedua di folder proyek, karena terminal pertama dipakai aplikasi. Buat dua video jam yang sama, berlaju +8 s/d, dengan jarak rekaman 6 jam:
+1. Buat satu video sintetis berlaju +8 s/d:
 
    ```powershell
    .venv\Scripts\python tools/synthetic_watch.py --out data/samples/pagi.mp4 --rate 8
-   .venv\Scripts\python tools/synthetic_watch.py --out data/samples/siang.mp4 --rate 8 --after-hours 6
    ```
 
-2. Di browser, buka halaman Ukur, pilih Upload video, lalu unggah `data/samples/pagi.mp4`.
-3. Periksa pratinjaunya: lingkaran harus mengikuti tepi dial dan garisnya mengarah ke angka 12. Tekan Ukur jam ini.
-4. Selisih yang tampil sekitar +9,9 detik. Isi Nama jam, misalnya `sintetis`, lalu tekan Simpan sesi.
-5. Ulangi langkah 2 sampai 4 untuk `data/samples/siang.mp4` dengan nama jam yang sama. Selisihnya sekitar +11,9 detik.
-6. Buka halaman Hasil dan pilih jam `sintetis`. Laju yang tampil sekitar +8,0 s/d.
+2. Unggah `data/samples/pagi.mp4` di browser.
+3. Tunggu deteksi dan analisis otomatis. Hasil rate yang tampil seharusnya mendekati +8 s/day; satu video pendek tetap memiliki ketidakpastian besar.
 
-## Mengukur jam asli
+## Mengukur watch asli
 
-1. Di laptop yang menjalankan aplikasi, buka halaman Kode Waktu, lalu tekan Layar penuh. Jangan membukanya di perangkat lain, karena koreksi NTP dihitung untuk jam laptop itu. Pola kotak di layar memuat waktu NTP dan berganti 10 kali per detik.
-2. Letakkan jam di samping pola itu, dengan angka 12 kira-kira di atas.
-3. Pasang HP pada penyangga dan rekam jam beserta polanya selama 1 menit, dengan setelan 1080p 30 fps.
-4. Unggah videonya di halaman Ukur. Periksa apakah lingkaran mengikuti tepi dial dan garisnya mengarah ke angka 12, lalu tekan Ukur jam ini.
-5. Isi nama jam dan simpan sesi.
-6. Ulangi 6 sampai 12 jam kemudian, lalu buka halaman Hasil.
-
-Halaman Ukur juga bisa merekam langsung dari kamera laptop. Pada mode ini laptop mencatat waktu NTP tiap frame, jadi pola di layar tidak diperlukan.
-
-## Memeriksa ketelitian dengan kamera HP
-
-Halaman Kode Waktu bisa menampilkan jam simulasi dengan laju yang Anda tentukan. Rekam layar itu dengan HP, tunggu minimal 30 menit, lalu rekam lagi. Laju di halaman Hasil harus mendekati laju yang Anda isi, dan selisihnya bisa dicocokkan dengan angka di bawah jam simulasi.
+Letakkan watch pada penyangga dan rekam seluruh dial secara stabil selama sekitar satu menit. Usahakan jarum detik terlihat tajam dan tidak tertutup pantulan atau jarum lain. Unggah video; aplikasi akan langsung mencoba memprosesnya tanpa klik kalibrasi. Hasil satu menit adalah perkiraan kasar, terutama untuk rate yang dekat nol.
 
 ## Ketelitian
 
-Pengujian dengan laju yang sudah diketahui:
+Alur upload satu video saat ini menghasilkan rate langsung dari regresi posisi jarum terhadap timestamp media. Ketidakpastian yang dihitung prototipe untuk video satu menit masih sekitar ±40 sampai ±50 s/day. Ini bukan bukti akurasi terverifikasi pada kamera HP.
 
-| Uji | Laju asli | Hasil ukur |
-|---|---|---|
-| Video sintetis, dua sesi berjarak 6 jam | +5 s/d | +5,0 ± 0,6 s/d |
-| Rekaman layar jam simulasi, dua sesi berjarak 17 menit | +240 s/d | +239,6 ± 13,7 s/d |
-
-Ketidakpastian laju (2 sigma) mengecil saat jarak rekaman bertambah:
-
-| Rekaman | Ketidakpastian laju |
-|---|---|
-| Satu rekaman 1 menit | sekitar ±40 sampai ±50 s/d |
-| Dua rekaman berjarak 3 jam | ±1,3 s/d |
-| Dua rekaman berjarak 6 jam | ±0,6 s/d |
-| Dua rekaman berjarak 12 jam | ±0,3 s/d |
-
-Angka untuk dua rekaman mengasumsikan galat selisih 0,05 detik per rekaman. Asumsi ini masih harus diperiksa dengan kamera HP.
+Uji historis pada alur dua sesi (sebelum antarmuka upload otomatis) menghasilkan +239,6 ±13,7 s/day untuk video simulasi +240 s/day dengan jarak 17 menit. Angka itu bukan validasi akurasi alur satu video yang sekarang.
 
 ## Batasan
 
 - Jam harus memiliki jarum detik di tengah dial. Jarum detik kecil di sub-dial belum didukung.
-- Tanpa model AI, aplikasi hanya membaca jarum detik, jadi selisih yang tampil selalu antara -30 dan +30 detik.
-- Tanpa model AI, jarak dua rekaman sebaiknya tidak lebih dari 12 jam. Di atas itu, pergeseran lebih dari 30 detik tidak bisa dibedakan.
-- Model AI baru diuji pada 25 foto jam asli, dan kadang menukar jarum. Karena itu selisih lengkap dari model hanya dipakai untuk laju jika dua sesi berjarak lebih dari 12 jam, disertai peringatan.
-- Jam mekanikal terbaca 0,05 sampai 0,1 detik lebih lambat karena jarumnya melompat per detak. Nilainya sama di tiap rekaman, jadi lajunya tetap benar.
-- Laju jam mekanikal berubah menurut posisi dan sisa tenaga pegas. Simpan jam pada posisi yang sama di antara dua rekaman.
-- Jika HP atau jam bergeser selama rekaman, hasilnya bisa salah. Aplikasi menampilkan peringatan saat mendeteksinya.
-- Video tanpa kode waktu hanya menghasilkan perkiraan laju menurut jam kamera.
+- Mode upload hanya menghasilkan estimasi rate; tidak menghitung offset absolut terhadap NTP.
+- Timestamp media bukan monotonic clock HP yang tercatat langsung. Transcoding, frame yang hilang, atau timestamp yang rusak dapat mengubah durasi yang dipakai.
+- Watch harus memiliki jarum detik di tengah dial yang terlihat. Jarum detik kecil di sub-dial belum didukung.
+- Aplikasi tidak lagi menyediakan koreksi manual. Jika deteksi otomatis gagal, rekam ulang dengan seluruh dial terlihat, fokus tajam, kontras cukup, dan kamera stabil.
+- Model AI baru diuji pada 25 foto watch asli. Pengukuran kamera HP pada watch asli masih perlu divalidasi.
+- Laju watch mekanikal dapat berubah menurut posisi dan sisa tenaga pegas; kondisi perekaman perlu dicatat dan dijaga konsisten saat validasi.
 
 ## Menjalankan test
 
@@ -280,4 +203,4 @@ Test membuat video sintetisnya sendiri dan tidak memakai internet. Prosesnya sek
 
 ## Rencana berikutnya
 
-LED pada ESP32 yang tersinkron NTP akan menggantikan kode waktu di layar, sehingga pengukuran tidak lagi memerlukan laptop di samping jam. Sumber waktu baru cukup mengikuti interface `TimeReference` di `src/reference/base.py`. Tahap setelahnya mencakup ring light, koneksi BLE, dan aplikasi mobile dengan riwayat pengukuran di cloud.
+Untuk aplikasi Android, simpan timestamp capture dari camera pipeline dan clock monotonic saat merekam; jangan mengandalkan timestamp hasil konversi video tanpa validasi. Sinkronisasi NTP/API dapat menjadi jangkar waktu kalender, tetapi laju tiap frame tetap perlu memakai timebase yang konsisten. Tahap riset berikutnya adalah validasi durasi satu menit dan perbandingan rate terhadap timegrapher.

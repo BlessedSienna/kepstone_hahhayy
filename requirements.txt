@@ -5,4 +5,5 @@ ntplib>=0.4
 matplotlib>=3.9
 streamlit>=1.68
 streamlit-image-coordinates>=0.4.1
+streamlit-webrtc>=0.63.11
 pytest>=8.0
